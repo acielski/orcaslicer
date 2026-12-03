@@ -4,7 +4,7 @@ Status: static U1 profile guard passes (2026-12-03); native/device slicing not r
 
 ## Build (M0)
 - [x] Enable fork Actions and review workflows before use (existing Mobile app checks passed; inherited release/signing paths audited).
-- [ ] Run Mobile app checks on develop.
+- [x] Run Mobile app checks on develop ([run 47104145631](https://github.com/acielski/orcaslicer/actions/runs/47104145631): types, unit tests, lint/format passed; PR-only commit check correctly skipped).
 - [ ] Run Build iOS core on develop and record artifact/commit.
 - [ ] Install own signed development build on iPhone; record iOS/device and app commit.
 - [ ] Launch, load Snapmaker profiles once, then disable network and confirm local import/slice/export.

@@ -109,8 +109,9 @@ passed the updated app checks with Node 22 and the package-manager pin.
 [iOS development run 47103831250](https://github.com/acielski/orcaslicer/actions/runs/47103831250)
 passed its U1/core identity gate and acquired both Intel macOS runners; native jobs
 were in progress at this update. No core artifact checksum or device pass exists
-yet. A separate [develop baseline check](https://github.com/acielski/orcaslicer/actions/runs/47104145631)
-was also dispatched without changing that branch.
+yet. The separate [develop baseline check](https://github.com/acielski/orcaslicer/actions/runs/47104145631)
+passed typecheck, unit tests and lint/format; its PR-only commit job was correctly
+skipped. That branch was not changed.
 
 The inherited release workflow selects the newest successful core globally and
 uses `codesign --sign -` for a re-signable IPA. It is not the development install
