@@ -10,6 +10,9 @@ Status: not run. Fixture: [20 mm cube](fixtures/u1-smoke-cube.stl), ASCII STL, 1
 - [ ] Launch, load Snapmaker profiles once, then disable network and confirm local import/slice/export.
 
 ## Presets (M1)
+
+Run `node scripts/check_u1_profiles.mjs` from the repository root before slicing. This static regression guard checks vendor registration, physical tool/variant mapping, build envelope, default process and PLA compatibility; three negative controls verify detection of incorrect tool counts, bed origin and incompatible filament. A pass does not validate the native app or generated G-code.
+
 Verified source: resources/profiles/Snapmaker.json; machine/Snapmaker U1 (0.4 nozzle).json inherits fdm_U1. Profile declares four 0.4 mm nozzles; area corners (0.5,1) to (270.5,271); height 270.05 mm. Preserve these offsets rather than replacing with a generic origin. Default process: 0.20 Standard @Snapmaker U1 (0.4 nozzle). Stock host_type is octoprint; inspect firmware and both supported transport adapters before assuming compatibility. Start with manual export.
 
 - [ ] Confirm actual nozzle sizes and loaded filament.
