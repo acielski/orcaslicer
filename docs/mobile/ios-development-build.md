@@ -13,6 +13,9 @@ searches the last 100 completed core/development runs for a compatible artifact,
 and builds the core only when none is available. A manual `core-run` pins an
 existing run; an incompatible or expired explicit selection fails rather than
 silently substituting another core. `rebuild-core` bypasses artifact reuse.
+GitHub may not offer manual dispatch until the new workflow definition exists on
+the default branch; feature-branch pushes are the initial entry point. Do not merge
+untested changes merely to enable the manual button.
 
 The reusable `Build iOS core` workflow builds arm64 devices and x86_64 simulators
 on `macos-15-intel`, explicitly selecting Xcode 26.2. The app uses the same runner
@@ -88,6 +91,7 @@ until the device checks pass.
 | --- | --- |
 | PR #6 at `653082f64` | Draft against `develop`; four baseline commits reviewed, no engine changes |
 | [Existing Mobile app checks](https://github.com/acielski/orcaslicer/actions/runs/47093374091) | All four jobs passed |
+| [Updated PR Mobile app checks](https://github.com/acielski/orcaslicer/actions/runs/47103841084) at `240cc5d27` | All four jobs passed on the Actions Node 22 toolchain |
 | [Existing core run](https://github.com/acielski/orcaslicer/actions/runs/47096687425) | Failed before compilation: both hosted arm64 runners unallocated; capacity annotations |
 | U1 profile checker | Pass, including three negative controls |
 | Mobile dependencies/checks after fixes | Locked install, 64 tests, types, lint (existing warnings), formatting, bridge regeneration pass |
@@ -98,6 +102,15 @@ until the device checks pass.
 | Full vendor profile smoke | Fails on 24 existing missing assets across other vendors; no Snapmaker errors |
 | Native facade/Catch2 suites | Not run: no host dependency prefix; engine not rebuilt merely to run unrelated suites |
 | Xcode compilation, signing, install, launch and slice | Pending macOS Actions and physical iPhone validation |
+
+Local JS tests used Linux/Node 24.22.3 and pinned pnpm 12.4.0 (initial installation
+and no-Pods prebuild used the environment's pnpm 11.25.0). Actions independently
+passed the updated app checks with Node 22 and the package-manager pin.
+[iOS development run 47103831250](https://github.com/acielski/orcaslicer/actions/runs/47103831250)
+passed its U1/core identity gate and acquired both Intel macOS runners; native jobs
+were in progress at this update. No core artifact checksum or device pass exists
+yet. A separate [develop baseline check](https://github.com/acielski/orcaslicer/actions/runs/47104145631)
+was also dispatched without changing that branch.
 
 The inherited release workflow selects the newest successful core globally and
 uses `codesign --sign -` for a re-signable IPA. It is not the development install
