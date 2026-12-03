@@ -1,6 +1,7 @@
 # Mobile Slicer — U1-first development plan
 
 Status: development foundation; no iOS build or physical print validated yet.
+Implementation evidence and local signing instructions: [iPhone development builds](ios-development-build.md).
 Working name: Mobile Slicer. Upstream: https://github.com/angelo-hub/orcaslicer and https://github.com/OrcaSlicer/OrcaSlicer.
 
 ## Architecture

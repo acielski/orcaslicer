@@ -1,0 +1,176 @@
+name: Mobile iOS development
+
+# Compile only. Installation is signed locally with the owner's Apple ID.
+# No release, AltStore, App Store Connect, or printer operations.
+on:
+  workflow_dispatch:
+    inputs:
+      core-run:
+        description: Optional existing core artifact run ID (must match the native inputs)
+        type: string
+        default: ''
+      rebuild-core:
+        description: Build the core even if a compatible artifact exists
+        type: boolean
+        default: false
+  push:
+    branches: [develop, feature/u1-support]
+    paths:
+      - 'mobile/**'
+      - 'src/**'
+      - 'deps/**'
+      - 'deps_src/**'
+      - 'cmake/**'
+      - 'CMakeLists.txt'
+      - 'version.inc'
+      - 'scripts/*ios*'
+      - '.github/actions/mobile-setup/**'
+      - '.github/workflows/build_ios.yml'
+      - '.github/workflows/mobile_ios_development.yml'
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: ios-development-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  IOS_CACHE_ID: xcode26.2-intel-ios16-plain-v1
+
+jobs:
+  resolve:
+    name: Resolve compatible core
+    runs-on: ubuntu-24.04
+    outputs:
+      run-id: ${{ steps.core.outputs.run-id }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          lfs: 'false'
+          fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: U1 baseline and core identity regression tests
+        run: |
+          node scripts/check_u1_profiles.mjs
+          node --test scripts/tests/ios_core_identity.test.mjs
+      - name: Find a compatible, unexpired core
+        id: core
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED_RUN: ${{ inputs.core-run }}
+          REBUILD_CORE: ${{ inputs.rebuild-core }}
+        run: |
+          set -euo pipefail
+          if [ "$REBUILD_CORE" = true ]; then exit 0; fi
+          if [ -n "$REQUESTED_RUN" ]; then
+            [[ "$REQUESTED_RUN" =~ ^[0-9]+$ ]] || { echo '::error::core-run must be numeric'; exit 1; }
+            candidates=$REQUESTED_RUN
+          else
+            candidates=$(gh run list --limit 100 --json databaseId,workflowName,event,status \
+              --jq '.[] | select(.status == "completed") | select(.event == "push" or .event == "workflow_dispatch") | select(.workflowName == "Build iOS core" or .workflowName == "Mobile iOS development") | .databaseId')
+          fi
+          for run in $candidates; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" > "$RUNNER_TEMP/core-run.json"
+            if ! jq -e --arg repo "$GITHUB_REPOSITORY" \
+                '.head_repository.full_name == $repo and (.event == "push" or .event == "workflow_dispatch") and (.path == ".github/workflows/build_ios.yml" or .path == ".github/workflows/mobile_ios_development.yml")' \
+                "$RUNNER_TEMP/core-run.json" >/dev/null; then continue; fi
+            sha=$(jq -r .head_sha "$RUNNER_TEMP/core-run.json")
+            if ! node scripts/ios_core_identity.mjs assert-compatible "$sha"; then continue; fi
+            dest="$RUNNER_TEMP/core-$run"
+            if ! gh run download "$run" -n OrcaCore.xcframework -D "$dest"; then continue; fi
+            if ! jq -e --arg sha "$sha" --arg run "$run" '.sha == $sha and .run == $run' "$dest/core-build.json" >/dev/null; then continue; fi
+            if ! node scripts/ios_core_identity.mjs verify "$dest"; then continue; fi
+            echo "run-id=$run" >> "$GITHUB_OUTPUT"
+            echo "Reusing verified core: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          done
+          if [ -n "$REQUESTED_RUN" ]; then
+            echo '::error::Requested core run is missing, expired, untrusted, or incompatible'
+            exit 1
+          fi
+          echo 'No compatible core artifact; building device and simulator slices.' >> "$GITHUB_STEP_SUMMARY"
+
+  core:
+    needs: resolve
+    if: needs.resolve.outputs.run-id == ''
+    uses: ./.github/workflows/build_ios.yml
+    with:
+      plugins: false
+
+  app:
+    name: Unsigned iPhone app
+    needs: [resolve, core]
+    if: ${{ !failure() && !cancelled() && needs.resolve.result == 'success' }}
+    runs-on: macos-15-intel
+    timeout-minutes: 120
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+      CORE_RUN: ${{ needs.resolve.outputs.run-id || github.run_id }}
+      APP_VARIANT: development
+      APP_BUNDLE_ID: io.github.acielski.orcaslicer.dev
+      APP_ENABLE_WIDGETS: '0'
+      APP_ENABLE_MEMORY_ENTITLEMENTS: '0'
+      APP_BUILD_NUMBER: ${{ github.run_number }}
+      CI: '1'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          lfs: 'false'
+      - uses: ./.github/actions/mobile-setup
+      - name: Verify toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+          test "$(pod --version)" = '1.17.0'
+          node --version
+          pnpm --version
+      - name: Download and verify core
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$CORE_RUN" -n OrcaCore.xcframework -D mobile/packages/orca-core/ios/OrcaCore.xcframework
+          node scripts/ios_core_identity.mjs verify mobile/packages/orca-core/ios/OrcaCore.xcframework
+      - name: Generate catalogs and bridge
+        working-directory: mobile
+        run: |
+          pnpm i18n
+          pnpm specs
+          git diff --exit-code -- packages/orca-core/nitrogen
+      - name: Prebuild
+        working-directory: mobile/apps/orca
+        run: pnpm exec expo prebuild --platform ios --clean
+      - name: Build Release with embedded JavaScript
+        working-directory: mobile/apps/orca
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          xcodebuild -workspace ios/OrcaSlicer.xcworkspace -scheme OrcaSlicer \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY='' build 2>&1 | tee build/xcodebuild.log
+          test -f build/dd/Build/Products/Release-iphoneos/OrcaSlicer.app/main.jsbundle
+      - name: Package compilation evidence
+        working-directory: mobile/apps/orca
+        run: |
+          mkdir -p build/evidence
+          ditto -c -k --keepParent build/dd/Build/Products/Release-iphoneos/OrcaSlicer.app build/evidence/OrcaSlicer-unsigned.app.zip
+          cp ios/Podfile.lock build/evidence/Podfile.lock
+          cp ../../packages/orca-core/ios/OrcaCore.xcframework/core-build.json build/evidence/
+          git rev-parse HEAD > build/evidence/app-commit.txt
+          xcodebuild -version > build/evidence/toolchain.txt
+          (cd build/evidence && shasum -a 256 *.zip > SHA256SUMS)
+          echo 'Unsigned Release app compiled. Sign and install locally; launch/import/slicing remain unverified.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload app and diagnostics
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: ios-development-${{ github.sha }}
+          path: |
+            mobile/apps/orca/build/evidence
+            mobile/apps/orca/build/xcodebuild.log
+          if-no-files-found: warn
+          retention-days: 14

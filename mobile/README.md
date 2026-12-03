@@ -16,7 +16,7 @@ another matter: the app speaks the two open HTTP APIs and nothing proprietary.
 
 | Area                                                                            | Status        | Notes                                                                                                                                                                                                                                                                                                                                                               |
 | ------------------------------------------------------------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| iPhone and iPad (iOS 16+)                                                       | Supported     | Development, beta and release builds; AltStore source                                                                                                                                                                                                                                                                                                               |
+| iPhone and iPad (iOS 16.4+)                                                     | Supported     | Development, beta and release builds; AltStore source                                                                                                                                                                                                                                                                                                               |
 | Android                                                                         | In progress   | The core builds with the NDK and the app runs with a placeholder in place of the 3D view; the Vulkan viewport and the rest of the port are tracked in #23                                                                                                                                                                                                           |
 | Klipper via Moonraker                                                           | Supported     | Status, temperatures, pause / resume / cancel, upload and print, webcam, Mainsail web UI in-app                                                                                                                                                                                                                                                                     |
 | OctoPrint                                                                       | Supported     | Same feature set over the OctoPrint API                                                                                                                                                                                                                                                                                                                             |
@@ -35,7 +35,7 @@ another matter: the app speaks the two open HTTP APIs and nothing proprietary.
 ## Prerequisites
 
 - macOS with Xcode 26 or newer, CMake 3.20+, Ninja (`brew install ninja`)
-- Node 22 and pnpm 10 (`corepack enable`)
+- Node 22 and pnpm 12.4.0 (pinned in `package.json`; `corepack enable`)
 - The slicing core built for iOS: `./scripts/build_ios_core.sh -a all -x` from the
   repository root, or the `OrcaCore.xcframework` artifact of the "Build iOS core" workflow.
   Add `-p` (or the workflow's `plugins` input) for a core with the Python plugin runtime;
@@ -96,7 +96,42 @@ tests" and "Commit messages" in branch protection.
 
 ## Sideloading
 
-`expo run:ios --device` installs a development build with your Apple ID.
+For the fork's Actions artifacts and the local installation script, follow
+[iPhone development builds](../docs/mobile/ios-development-build.md).
+
+Use an app identifier owned by your Apple team. The inherited release identity stays
+the default, but no upstream signing team is selected by prebuild. For a baseline
+without the widget extension or optional memory entitlements:
+
+```sh
+cd mobile/apps/orca
+export APP_BUNDLE_ID=io.github.yourname.orcaslicer.dev
+export APPLE_TEAM_ID=YOURTEAMID
+export APP_ENABLE_WIDGETS=0
+export APP_ENABLE_MEMORY_ENTITLEMENTS=0
+pnpm prebuild --platform ios --clean
+pnpm ios --device --configuration Release
+```
+
+Select your own team/account in Xcode if automatic signing needs setup. Keep these
+variables set for both prebuild and the device build: Expo reevaluates the config
+while embedding the manifest. A Release configuration embeds the JavaScript bundle
+for launch without Metro. Enable Developer Mode on the iPhone when prompted.
+
+`APP_ENABLE_WIDGETS=0` removes the widget target and its App Group requirement and
+disables the runtime widget bridge. Free Apple IDs cannot provision App Groups.
+`APP_ENABLE_MEMORY_ENTITLEMENTS=0` removes both optional memory entitlements; this
+baseline has the ordinary iOS memory limit, so start with the small STL fixture.
+The defaults retain both capabilities for existing release builds. Setting
+`APP_BUNDLE_ID` changes the app and widget signing identities while preserving file
+format identifiers used by existing Orca documents. `APPLE_TEAM_ID` takes precedence
+over any explicit development-team plugin option.
+
+An unsigned `.app` or an IPA signed with `codesign --sign -` still needs your Apple
+development certificate and a provisioning profile containing the device before it
+can install on a stock iPhone. An Actions build artifact alone is not installation
+evidence. Printer profiles currently require a first online download, then persist
+locally; a fresh install cannot select U1 profiles while offline.
 
 ## Releases
 

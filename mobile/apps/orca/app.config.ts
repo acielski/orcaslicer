@@ -24,8 +24,15 @@ if (!['development', 'beta', 'production'].includes(variant)) {
 }
 const beta = variant === 'beta'
 
+// A fork or local development build can use an identity its own Apple team owns.
+// Keep format identifiers below stable so existing exported files still open.
 const BUNDLE_ID = 'io.github.angelohub.orcaslicer'
-const bundleIdentifier = beta ? `${BUNDLE_ID}.beta` : BUNDLE_ID
+const appBundleId = process.env.APP_BUNDLE_ID ?? BUNDLE_ID
+if (!/^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/.test(appBundleId)) {
+  throw new Error('APP_BUNDLE_ID must be a reverse-DNS bundle identifier')
+}
+const enableWidgets = process.env.APP_ENABLE_WIDGETS !== '0'
+const bundleIdentifier = beta ? `${appBundleId}.beta` : appBundleId
 
 // Desktop OrcaSlicer's preset exports: a zip of preset JSON files under a
 // slicer-specific extension. Same identifiers in every variant.
@@ -64,10 +71,13 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       // Slicing a large model can exceed the default per-process memory ceiling;
       // these raise it on devices that honour them. Declared here so prebuild's
       // regenerated ios/ keeps them.
-      entitlements: {
-        'com.apple.developer.kernel.increased-memory-limit': true,
-        'com.apple.developer.kernel.extended-virtual-addressing': true,
-      },
+      entitlements:
+        process.env.APP_ENABLE_MEMORY_ENTITLEMENTS === '0'
+          ? {}
+          : {
+              'com.apple.developer.kernel.increased-memory-limit': true,
+              'com.apple.developer.kernel.extended-virtual-addressing': true,
+            },
       infoPlist: {
         CFBundleDisplayName: beta ? 'Orca Beta' : 'Orca Mobile',
         UIFileSharingEnabled: true,
@@ -223,27 +233,31 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       'expo-background-task',
       './plugins/with-swiftui-core-weak-link',
       './plugins/with-python-runtime',
-      ['./plugins/with-development-team', { appleTeamId: 'H69V293M7J' }],
-      [
-        'expo-widgets',
-        {
-          // Spelled out, though they equal the plugin's fallbacks, so a plugin update
-          // cannot move them: a new app group loses the data the widget shares with
-          // the app, and both IDs are registered with Apple for signed builds.
-          bundleIdentifier: `${bundleIdentifier}.ExpoWidgetsTarget`,
-          groupIdentifier: `group.${bundleIdentifier}`,
-          frequentUpdates: true,
-          widgets: [
-            {
-              name: 'PrinterStatus',
-              displayName: 'Printer status',
-              description: 'Print progress and nozzle / bed temperatures for a printer.',
-              supportedFamilies: ['systemSmall', 'systemMedium', 'accessoryRectangular'],
-              contentMarginsDisabled: false,
-            },
-          ],
-        },
-      ],
+      './plugins/with-development-team',
+      ...(enableWidgets
+        ? [
+            [
+              'expo-widgets',
+              {
+                // Spelled out, though they equal the plugin's fallbacks, so a plugin update
+                // cannot move them: a new app group loses the data the widget shares with
+                // the app, and both IDs are registered with Apple for signed builds.
+                bundleIdentifier: `${bundleIdentifier}.ExpoWidgetsTarget`,
+                groupIdentifier: `group.${bundleIdentifier}`,
+                frequentUpdates: true,
+                widgets: [
+                  {
+                    name: 'PrinterStatus',
+                    displayName: 'Printer status',
+                    description: 'Print progress and nozzle / bed temperatures for a printer.',
+                    supportedFamilies: ['systemSmall', 'systemMedium', 'accessoryRectangular'],
+                    contentMarginsDisabled: false,
+                  },
+                ],
+              },
+            ] as [string, Record<string, unknown>],
+          ]
+        : []),
       [
         'react-native-bootsplash',
         {
@@ -260,6 +274,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     extra: {
       ...config.extra,
       variant,
+      widgets: enableWidgets,
       marketingVersion: process.env.APP_MARKETING_VERSION ?? version,
       // Feature flags, read by lib/flags.ts. Off unless the build says otherwise.
       plugins: process.env.EXPO_PUBLIC_ORCA_PLUGINS === '1',

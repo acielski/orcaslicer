@@ -17,12 +17,14 @@ name: Build iOS core
 
 # One run per branch: a new push cancels the one still running for the same ref.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  group: ios-core-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 on:
   push:
-    branches: ['**']
+    # The development workflow orchestrates core reuse/build on these branches.
+    # Avoid compiling the same engine twice for one push.
+    branches-ignore: [develop, feature/u1-support]
     paths:
       - 'CMakeLists.txt'
       - 'cmake/**'
@@ -31,7 +33,16 @@ on:
       - 'src/**'
       - 'version.inc'
       - 'scripts/build_ios_core.sh'
+      - 'scripts/ios_core_identity.mjs'
       - '.github/workflows/build_ios.yml'
+  workflow_call:
+    inputs:
+      rebuild-deps:
+        type: boolean
+        default: false
+      plugins:
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       rebuild-deps:
@@ -43,10 +54,18 @@ on:
         type: boolean
         default: false
 
+permissions:
+  contents: read
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+  # Never restore arm64-host, different-SDK, or Python-enabled stamps into this build.
+  IOS_CACHE_ID: xcode26.2-intel-ios16-${{ inputs.plugins && 'plugins' || 'plain' }}-v1
+
 jobs:
   core:
     name: iOS core (${{ matrix.slice }})
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 360
     strategy:
       fail-fast: false
@@ -79,6 +98,9 @@ jobs:
           cmake --version | head -1
           ninja --version
 
+      - name: Dependency cache regression tests
+        run: python3 -m unittest scripts.tests.test_ios_deps_resume -v
+
       - name: Restore dependency build
         id: deps-cache
         if: ${{ !inputs.rebuild-deps }}
@@ -90,17 +112,17 @@ jobs:
             ${{ env.DEPS_DIR }}/*-prefix/tmp
             ${{ env.DEPS_DIR }}/deps-cache-commit
             deps/DL_CACHE
-          key: ios-deps-${{ matrix.slice }}-${{ github.run_id }}
+          key: ios-deps-${{ env.IOS_CACHE_ID }}-${{ matrix.slice }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            ios-deps-${{ matrix.slice }}-
+            ios-deps-${{ env.IOS_CACHE_ID }}-${{ matrix.slice }}-
 
       - name: Restore compiler cache
         uses: actions/cache/restore@v5
         with:
           path: .ccache
-          key: ios-ccache-${{ matrix.slice }}-${{ github.run_id }}
+          key: ios-ccache-${{ env.IOS_CACHE_ID }}-${{ matrix.slice }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            ios-ccache-${{ matrix.slice }}-
+            ios-ccache-${{ env.IOS_CACHE_ID }}-${{ matrix.slice }}-
 
       - name: Reset compiler cache statistics
         run: ccache --zero-stats
@@ -179,7 +201,7 @@ jobs:
             ${{ env.DEPS_DIR }}/*-prefix/tmp
             ${{ env.DEPS_DIR }}/deps-cache-commit
             deps/DL_CACHE
-          key: ios-deps-${{ matrix.slice }}-${{ github.run_id }}
+          key: ios-deps-${{ env.IOS_CACHE_ID }}-${{ matrix.slice }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Build core
         run: ./scripts/build_ios_core.sh -s -a ${{ matrix.slice }} -x ${{ inputs.plugins && '-p' || '' }}
@@ -193,7 +215,7 @@ jobs:
         uses: actions/cache/save@v5
         with:
           path: .ccache
-          key: ios-ccache-${{ matrix.slice }}-${{ github.run_id }}
+          key: ios-ccache-${{ env.IOS_CACHE_ID }}-${{ matrix.slice }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Upload slice
         uses: actions/upload-artifact@v6
@@ -205,8 +227,16 @@ jobs:
   xcframework:
     name: OrcaCore.xcframework
     needs: core
-    runs-on: macos-15
+    runs-on: macos-15-intel
     steps:
+      - uses: actions/checkout@v7
+        with:
+          lfs: 'false'
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+
       - name: Download slices
         uses: actions/download-artifact@v7
         with:
@@ -225,6 +255,28 @@ jobs:
           rm -rf out && mkdir out
           xcodebuild -create-xcframework "${args[@]}" -output out/OrcaCore.xcframework
           du -sh out/OrcaCore.xcframework
+
+      - name: Record core provenance and checksums
+        env:
+          CORE_PLUGINS: ${{ inputs.plugins && 'true' || 'false' }}
+        run: |
+          node scripts/ios_core_identity.mjs fingerprint > core-inputs.sha256
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, subprocess
+          root = pathlib.Path('out/OrcaCore.xcframework')
+          metadata = {
+              'schema': 1,
+              'sha': os.environ['GITHUB_SHA'],
+              'run': os.environ['GITHUB_RUN_ID'],
+              'inputs': pathlib.Path('core-inputs.sha256').read_text().strip(),
+              'xcode': subprocess.check_output(['xcodebuild', '-version'], text=True).strip(),
+              'cacheIdentity': os.environ['IOS_CACHE_ID'],
+              'plugins': os.environ['CORE_PLUGINS'] == 'true',
+              'sha256': {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest()
+                         for p in sorted(root.rglob('*')) if p.is_file()},
+          }
+          (root / 'core-build.json').write_text(json.dumps(metadata, indent=2) + '\n')
+          PY
 
       - name: Upload XCFramework
         uses: actions/upload-artifact@v6
