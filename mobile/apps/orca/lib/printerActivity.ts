@@ -1,5 +1,6 @@
 import { createLiveActivity, createWidget, type LiveActivity } from 'expo-widgets'
 import { Platform } from 'react-native'
+import Constants from 'expo-constants'
 
 import { loadPrinters } from './printers'
 import { queryClient } from './queries'
@@ -18,14 +19,13 @@ import { PrinterStatusWidget, type PrinterWidgetProps } from '@/widgets/PrinterS
 // of the screens entirely — nothing here has to be wired into a component, and
 // no extra network traffic is created.
 
-const widget =
-  Platform.OS === 'ios'
-    ? createWidget<PrinterWidgetProps>('PrinterStatus', PrinterStatusWidget)
-    : null
-const activities =
-  Platform.OS === 'ios'
-    ? createLiveActivity<PrintActivityProps>('PrintProgress', PrintProgressActivity)
-    : null
+const enabled = Platform.OS === 'ios' && Constants.expoConfig?.extra?.widgets !== false
+const widget = enabled
+  ? createWidget<PrinterWidgetProps>('PrinterStatus', PrinterStatusWidget)
+  : null
+const activities = enabled
+  ? createLiveActivity<PrintActivityProps>('PrintProgress', PrintProgressActivity)
+  : null
 
 /** Hosts report free text; Moonraker says "printing", OctoPrint "Printing". */
 function isPrinting(state: string): boolean {
@@ -107,7 +107,7 @@ async function sync(): Promise<void> {
  * Returns an unsubscribe function. Safe to call on any platform.
  */
 export function startPrinterActivityBridge(): () => void {
-  if (Platform.OS !== 'ios') return () => {}
+  if (!enabled) return () => {}
 
   // Recover activities this process did not start — the app may have been
   // killed and relaunched while a print was still running.

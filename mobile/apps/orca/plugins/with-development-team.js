@@ -5,14 +5,14 @@
 // for prebuild — EAS injects the team from stored credentials, which does
 // nothing for a local build — so we write it into the Xcode project ourselves.
 //
-// The team id is not a secret (it ships inside every signed build), so keeping
-// it in app.json is fine. APPLE_TEAM_ID overrides it, and with neither set the
+// The team id is not a secret (it ships inside every signed build).
+// APPLE_TEAM_ID overrides a plugin option, and with neither set the
 // plugin is a no-op: CI builds unsigned, and a contributor without access to
 // this team still gets a project that prebuilds.
 const { withXcodeProject } = require('expo/config-plugins')
 
 module.exports = function withDevelopmentTeam(config, props) {
-  const teamId = props?.appleTeamId ?? process.env.APPLE_TEAM_ID
+  const teamId = process.env.APPLE_TEAM_ID ?? props?.appleTeamId
   if (!teamId) return config
 
   return withXcodeProject(config, (mod) => {

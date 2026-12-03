@@ -1,9 +1,9 @@
 # U1 baseline acceptance checklist
 
-Status: not run. Fixture: [20 mm cube](fixtures/u1-smoke-cube.stl), ASCII STL, 12 outward-facing triangles, millimeters assumed.
+Status: static U1 profile guard passes (2026-12-03); native/device slicing not run. Build audit and reproducible commands: [iPhone development builds](ios-development-build.md). Fixture: [20 mm cube](fixtures/u1-smoke-cube.stl), ASCII STL, 12 outward-facing triangles, millimeters assumed.
 
 ## Build (M0)
-- [ ] Enable fork Actions and review workflows before use.
+- [x] Enable fork Actions and review workflows before use (existing Mobile app checks passed; inherited release/signing paths audited).
 - [ ] Run Mobile app checks on develop.
 - [ ] Run Build iOS core on develop and record artifact/commit.
 - [ ] Install own signed development build on iPhone; record iOS/device and app commit.

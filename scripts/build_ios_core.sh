@@ -154,7 +154,10 @@ build_deps() {
 # while the untouched ones stay installed. Runs in the configured deps build directory.
 resume_deps() {
     local pending
-    pending=$(cmake --build . --target deps -- -n 2>/dev/null | grep -oE 'dep_[A-Za-z0-9]+-prefix' | sort -u || true)
+    # Ninja's normal dry-run output contains only friendly step descriptions,
+    # without the prefix paths. Verbose mode exposes the commands whose missing
+    # source/build trees must be recreated after restoring the CI cache.
+    pending=$(cmake --build . --target deps -- -n -v 2>/dev/null | grep -oE 'dep_[A-Za-z0-9]+-prefix' | sort -u || true)
     if [ -z "$pending" ]; then
         echo "Every dependency is up to date."
         return
